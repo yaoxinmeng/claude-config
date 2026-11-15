@@ -66,13 +66,13 @@ What each block does and how to fill it:
 
 ## The sandbox block
 
-Only when the sandbox is on for this repo (step 1) or the user chose it (step 2). Merge into an existing `sandbox` block; never drop an entry the team added.
+Whenever step 3 found or expects a command the sandbox would block, whether or not this machine runs sandboxed. Merge into an existing `sandbox` block; never drop an entry the team added.
+
+The committed file holds the exceptions, not the switch. With the sandbox off, these keys do nothing; with it on, they are already in place. Each developer turns the sandbox on in `~/.claude/settings.json` or `.claude/settings.local.json`, and the repo's arrays merge with theirs:
 
 ```json
 {
   "sandbox": {
-    "enabled": true,
-    "autoAllowBashIfSandboxed": true,
     "excludedCommands": ["<script>", "<script> *", "<tool> *"],
     "filesystem": { "allowWrite": ["<path outside the repo>"] },
     "network": { "allowedDomains": ["<host>"] }
@@ -83,7 +83,9 @@ Only when the sandbox is on for this repo (step 1) or the user chose it (step 2)
 }
 ```
 
-Pick the narrowest key for what step 3 saw the command hit:
+Add `"enabled": true` and `"autoAllowBashIfSandboxed": true` only when the user chose in step 2 to require the sandbox for everyone: a scalar key in the project file overrides each developer's own value. Never write `"enabled": false`; leaving the key out is how the repo stays neutral.
+
+Pick the narrowest key for what step 3 saw, or expects, the command to hit:
 
 - `Read-only file system` or `Operation not permitted` on a path outside the repo (a tool cache, `~/.kube`): add that path to `filesystem.allowWrite`. The command stays sandboxed.
 - A blocked host (`Network is unreachable`, `Could not resolve host`, a proxy `403`): add the host to `network.allowedDomains`. The command stays sandboxed.
@@ -96,11 +98,11 @@ How to fill `excludedCommands`:
 - Every command in a call has to match an entry, and a redirect, `cd`, or `$(...)` keeps the call sandboxed. That is why the command has to run as one plain call, and why the CLAUDE.md block below exists.
 - `excludedCommands` skips the sandbox, not the permission rules, and `autoAllowBashIfSandboxed` only covers commands that run sandboxed. Give each entry a matching `Bash(...)` row in `permissions.allow`, or every run prompts.
 - When managed settings make the sandbox admin-required (`allowUnsandboxedCommands: false` or `allowManagedDomainsOnly: true`), a repository's `excludedCommands`, `allowWrite`, and `allowedDomains` are ignored. Write them anyway so the intent is recorded, and say in the report that each developer has to copy them into `~/.claude/settings.json`.
-- Test each entry with the sandbox on: run the command exactly as written and confirm it passes without a sandbox retry prompt. Then run it with `| tail -5` appended and confirm it fails the same way it did before - that proves the CLAUDE.md warning is true here.
+- When this session runs sandboxed, test each entry: run the command exactly as written and confirm it passes without a sandbox retry prompt. Then run it with `| tail -5` appended and confirm it fails the same way it did before - that proves the CLAUDE.md warning is true here.
 
 ### The CLAUDE.md block
 
-One section per excluded script, and one per excluded tool, in the project's `CLAUDE.md`. Fill it from the fact sheet; drop a line that is not true here.
+One section per excluded script, and one per excluded tool, in the project's `CLAUDE.md`, whenever `excludedCommands` is non-empty - on an unsandboxed machine too, since the same `CLAUDE.md` is read on sandboxed ones. Write the rules unconditionally ("run as a single command"), not "when sandboxed": a session cannot reliably tell which mode it is in, and the rules are harmless without the sandbox. Fill it from the fact sheet; drop a line that is not true here.
 
 For a script:
 
