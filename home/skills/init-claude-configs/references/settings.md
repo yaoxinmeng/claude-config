@@ -64,6 +64,64 @@ What each block does and how to fill it:
 - A deny is a permission rule, not a hook. Anything the permission system can express belongs here - it is enforced before the tool runs, needs no shell, and cannot be defeated by a failing script.
 - If the repo already has `.claude/settings.local.json`, leave it alone; it is the developer's personal overrides and is gitignored.
 
+## The sandbox block
+
+Only when the sandbox is on for this repo (step 1) or the user chose it (step 2). Merge into an existing `sandbox` block; never drop an entry the team added.
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "excludedCommands": ["<script>", "<script> *", "<tool> *"],
+    "filesystem": { "allowWrite": ["<path outside the repo>"] },
+    "network": { "allowedDomains": ["<host>"] }
+  },
+  "permissions": {
+    "allow": ["Bash(<script>)", "Bash(<script> *)", "Bash(<tool> *)"]
+  }
+}
+```
+
+Pick the narrowest key for what step 3 saw the command hit:
+
+- `Read-only file system` or `Operation not permitted` on a path outside the repo (a tool cache, `~/.kube`): add that path to `filesystem.allowWrite`. The command stays sandboxed.
+- A blocked host (`Network is unreachable`, `Could not resolve host`, a proxy `403`): add the host to `network.allowedDomains`. The command stays sandboxed.
+- Docker, or anything else that needs a socket or device the sandbox cannot grant: `docker` is incompatible with the sandbox, so the command goes in `excludedCommands`. An excluded command runs with the user's full access, children included, so a script that calls `docker` internally needs only the script excluded, not `docker`.
+
+How to fill `excludedCommands`:
+
+- Entries use `Bash(...)` rule syntax and match the text of the call. `<script>` alone matches only the bare call, so a script that takes arguments gets two entries, `<script>` and `<script> *`, written exactly as the Checks table writes it (`./scripts/itest.sh`, not `scripts/itest.sh` or `bash scripts/itest.sh`).
+- Prefer the repo's entry point (`./scripts/itest.sh`, `make itest`) over the tool it calls. Add `<tool> *` only when sessions also have to run the tool directly - `docker compose logs`, `docker compose down` to clean up after a failed run - and prefer `docker compose *` over `docker *` when that is all they need.
+- Every command in a call has to match an entry, and a redirect, `cd`, or `$(...)` keeps the call sandboxed. That is why the command has to run as one plain call, and why the CLAUDE.md block below exists.
+- `excludedCommands` skips the sandbox, not the permission rules, and `autoAllowBashIfSandboxed` only covers commands that run sandboxed. Give each entry a matching `Bash(...)` row in `permissions.allow`, or every run prompts.
+- When managed settings make the sandbox admin-required (`allowUnsandboxedCommands: false` or `allowManagedDomainsOnly: true`), a repository's `excludedCommands`, `allowWrite`, and `allowedDomains` are ignored. Write them anyway so the intent is recorded, and say in the report that each developer has to copy them into `~/.claude/settings.json`.
+- Test each entry with the sandbox on: run the command exactly as written and confirm it passes without a sandbox retry prompt. Then run it with `| tail -5` appended and confirm it fails the same way it did before - that proves the CLAUDE.md warning is true here.
+
+### The CLAUDE.md block
+
+One section per excluded script, and one per excluded tool, in the project's `CLAUDE.md`. Fill it from the fact sheet; drop a line that is not true here.
+
+For a script:
+
+```markdown
+## <Suite name>
+- Run only as a single command: `<script> [<its flags>] [<passthrough args>]`.
+- Never add redirects, `;`, `&&`, pipes, `cd`, env-var prefixes, `echo`, or `tail` around it. The script handles <logging (`--log`), tailing (`--tail`), and printing the exit code> itself.
+- Do not call `<underlying runner>` directly for `<suite path>`; use the script.
+- Anything chained onto it runs sandboxed and fails with <the error step 3 saw, e.g. Docker `PermissionError`>.
+```
+
+For a tool:
+
+```markdown
+## <Tool>
+- Run `<tool>` commands as standalone commands starting with `<tool>` - never chain them with `cd`, `&&`, `;`, pipes, redirects, env-var prefixes (`FOO=1 <tool> ...`), or wrappers such as `timeout`.
+- Do not probe <the blocked resource, e.g. `/var/run/docker.sock` with `curl`> from a sandboxed command; it is unreachable from the sandbox on purpose. If a `<tool>` call fails with a permission error, check the command is standalone before anything else.
+```
+
+Why each line is there: the error a session sees from a sandboxed `docker` call looks like a broken Docker install, so without the rule a session tries to fix it - adds `sudo`, probes the socket, retries with `dangerouslyDisableSandbox` - instead of dropping the `&&` that caused it.
+
 ## The format-on-write hook
 
 Add this whenever step 3 verified a formatter. It runs on the file that was just written, so a turn never ends with a diff full of formatting churn and the Checks table's format step has nothing left to do:
