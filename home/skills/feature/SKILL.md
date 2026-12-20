@@ -1,6 +1,6 @@
 ---
 name: feature
-description: Build a feature end to end - plan with the planner agent and an approval checkpoint, then per step write failing tests from the acceptance criteria, implement, run the checks, review with code-reviewer and security-reviewer in a bounded fix loop, and commit; finish with a whole-branch review and a pull request.
+description: Build a feature end to end - plan with the planner agent and an approval checkpoint, then per step write failing tests from the acceptance criteria, implement, run the checks, review once with code-reviewer and security-reviewer, fix, and commit; finish with a whole-branch review and a pull request.
 disable-model-invocation: true
 argument-hint: "<feature request>, or nothing to resume the feature on this branch"
 ---
@@ -42,7 +42,7 @@ Then:
 1. Run the first precondition above. Read `plan.md`, `progress.md`, and `decisions.md`.
 2. Check every hash in `progress.md` is on this branch (`git merge-base --is-ancestor <hash> HEAD`). If one is not, the branch was rewritten: stop and show the user which.
 3. If the working tree is not clean, it holds partial work for the next step. Show `git status --short` and ask whether to keep it as the start of that step or stop so the user can deal with it. Never discard it yourself.
-4. Continue from the first milestone `progress.md` does not have: planning (section 1 from the start, when `plan.md` is empty), plan approval (section 1 step 4), the next step (section 2 - from Code when partial work was kept, using `findings/step-N.md` to number any further review rounds), or feature completion (section 3).
+4. Continue from the first milestone `progress.md` does not have: planning (section 1 from the start, when `plan.md` is empty), plan approval (section 1 step 4), the next step (section 2 - from Code when partial work was kept), or feature completion (section 3).
 5. Tell the user in one line where you are resuming.
 
 ## 1. Plan
@@ -71,13 +71,13 @@ Skip to Code for a step whose criteria say it adds no new behaviour.
 
 ### Review
 
-Only BLOCKERs start another round. At most three rounds per step.
+One round per step. The fixes are not reviewed again; the feature review in section 3 covers them.
 
-1. `git add -A`, then record `base=$(git write-tree)` - the tree the reviewers are about to see. In round 1 the review base is `HEAD`; in later rounds it is the `base` recorded in the round before, so the reviewers see only the fixes.
-2. Dispatch `code-reviewer` and `security-reviewer` in one message, so they run in parallel. Give each: the review base, the step's Goal and Acceptance criteria, the path to `decisions.md` with the instruction not to re-raise anything in it, and for `security-reviewer`, `depth: deep` when the step is security-sensitive and `depth: light` otherwise.
-3. Merge their findings by the rules in `.claude/skills/review/SKILL.md` section 4 and append them to `findings/step-N.md` under `## Round <r>`.
-4. No BLOCKER: if there are SHOULD-FIX items, send them back to this step's `coder` once, with and the path to `decisions.md` - it fixes each or appends `- <finding> - <reason>` to `decisions.md` - then rerun the checks. Go to Commit.
-5. BLOCKERs: send every BLOCKER and SHOULD-FIX item back to this step's `coder`, with and the same `decisions.md` rule, rerun the checks, and start the next round. If BLOCKERs remain after round 3, stop and show the user `findings/step-N.md`.
+1. `git add -A` so the reviewers see the whole step against `HEAD`.
+2. Dispatch `code-reviewer` and `security-reviewer` in one message, so they run in parallel. Give each: `HEAD` as the review base, the step's Goal and Acceptance criteria, the path to `decisions.md` with the instruction not to re-raise anything in it, and for `security-reviewer`, `depth: deep` when the step is security-sensitive and `depth: light` otherwise.
+3. Merge their findings by the rules in `.claude/skills/review/SKILL.md` section 4 and write them to `findings/step-N.md`.
+4. If there are BLOCKER or SHOULD-FIX items, send them all back to this step's `coder` once, with the path to `decisions.md`. It must fix every BLOCKER, and fixes each SHOULD-FIX or appends `- <finding> - <reason>` to `decisions.md`. If it reports a BLOCKER it cannot fix, stop and show the user `findings/step-N.md`.
+5. Rerun the checks as in Code, then go to Commit.
 
 ### Plan revision
 
@@ -90,6 +90,6 @@ If at any point the tests, the code, or a review shows the plan itself is wrong 
 ## 3. Feature completion
 
 1. Read `.claude/skills/review/SKILL.md` and follow its sections 1 to 4 against the default branch, with the slow tests included - this is the full test suite and the whole-branch review. When dispatching the agents, also give them the path to `decisions.md`, and ask `code-reviewer` and `security-reviewer` to look specifically for what only shows across steps: duplication, architectural drift, inconsistent error handling, and exposure that only appears when steps combine.
-2. BLOCKERs go to a new `coder`, continued for every round after, in the same bounded loop as section 2, reviewing only the fixes, at most three rounds, then escalate. Commit the fixes as "Address feature review findings". Append `- Feature review: <short hash>` to `progress.md`, or `- Feature review: no fixes` when there was nothing to commit.
+2. BLOCKERs go to a new `coder`, continued for every round after. Each round: `git add -A` and record `base=$(git write-tree)`, send the BLOCKERs and SHOULD-FIX items to the coder with the same `decisions.md` rule as section 2, rerun the checks, then dispatch both reviewers on the diff against `base` so they see only the fixes. Only BLOCKERs start another round. If BLOCKERs remain after three rounds, stop and show the user the findings. Commit the fixes as "Address feature review findings". Append `- Feature review: <short hash>` to `progress.md`, or `- Feature review: no fixes` when there was nothing to commit.
 3. Push the branch and open a pull request with `gh pr create`. The body has: the feature summary from `plan.md`, one line per step, the won't-fix decisions copied from `decisions.md`, and every SHOULD-FIX or NIT from the final review that was left open.
 4. Delete `.feature/<branch>/` and report the pull request URL, the number of steps, and any escalation the user resolved.
