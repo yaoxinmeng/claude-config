@@ -1,6 +1,6 @@
 # claude-config
 
-Shared Claude Code configuration: global instructions, skills, and agents. This repo is the source of truth; `~/.claude/` is a copy of it.
+Shared Claude Code configuration: global instructions, skills, and agents. This repo is the source of truth; `~/.claude/` links to it.
 
 ## Layout
 
@@ -11,19 +11,28 @@ Shared Claude Code configuration: global instructions, skills, and agents. This 
 
 ## Setup
 
-1. Copy `home/` over `~/.claude/`:
+1. Link `~/.claude/` to `home/`, so edits here take effect without copying. Link each skill folder rather than all of `skills/`, because Claude Code keeps its own `skills/synced/` there. Move any existing `CLAUDE.md`, `agents/`, or skill folder of the same name out of the way first.
+
+   Windows, from the repo root. Junctions (folder links) need no admin rights; a file link does, so `CLAUDE.md` is copied:
 
    ```powershell
-   Copy-Item -Recurse -Force home\* $HOME\.claude\
+   New-Item -ItemType Junction -Path $HOME\.claude\agents -Target $PWD\home\agents
+   Get-ChildItem -Directory home\skills | ForEach-Object { New-Item -ItemType Junction -Path $HOME\.claude\skills\$($_.Name) -Target $_.FullName }
+   Copy-Item home\CLAUDE.md $HOME\.claude\
    ```
 
+   Linux, macOS, or WSL, from the repo root (from WSL, use the Windows checkout under `/mnt/c/` so both share one copy):
+
    ```sh
-   cp -r home/. ~/.claude/
+   ln -s "$PWD/home/CLAUDE.md" "$PWD/home/agents" ~/.claude/
+   for s in home/skills/*/; do ln -s "$PWD/$s" ~/.claude/skills/; done
    ```
 
 2. `docs-researcher` runs the Context7 MCP server through `npx`, so Node.js must be on `PATH`.
 3. Restart Claude Code. `/init-project`, `/init-claude-configs`, and `/feature` should appear in the slash-command list and the agents under the Agent tool.
-4. After editing anything here, re-run step 1. Nothing syncs automatically.
+4. After adding a skill, link it as in step 1. On Windows, after editing `CLAUDE.md`, copy it again.
+
+`.gitattributes` checks every file out with LF line endings, so WSL reads the same bytes Windows does.
 
 Project-level skills and agents (`coding`, `testing`, `review`, `deps`, `coder`, `test-writer`) are not copied; `/init-claude-configs` generates them for the project's own stack (see below).
 
